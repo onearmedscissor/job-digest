@@ -245,7 +245,7 @@ def collect(days):
 
 
 EXTRA_SOURCES = ["linkedin", "landingjobs", "sapo", "cargadetrabalhos", "tecnojobs", "teamlyzer", "ordemengenheiros",
-                 "netemprego", "iefp", "bep", "portalemprego", "foundever", "ucapply"]
+                 "netemprego", "iefp", "bep", "portalemprego", "foundever", "ucapply", "indeed"]
 SOURCE_STATS = {}
 
 

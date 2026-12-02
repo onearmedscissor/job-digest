@@ -388,3 +388,64 @@ def sapo(since, today, cdp="http://localhost:29229"):
 
 SAPO_URLS = [("https://emprego.sapo.pt/offers?local=coimbra&categoria=informatica-tecnologias", False),
              ("https://emprego.sapo.pt/offers?local=coimbra&categoria=engenharia", False)]
+
+
+# ---------------- Indeed (needs a real browser: Chrome via CDP) ----------------
+INDEED_Q = ("developer OR software OR programador OR backend OR \"back-end\" OR junior OR \".NET\" OR \"C#\" OR QA "
+            "OR engineer OR engenheiro OR tester OR testing OR sistemas OR informática")
+INDEED_SEARCHES = [({"l": "Coimbra", "radius": "25"}, 10),
+                   ({"q": INDEED_Q, "l": "Portugal", "sc": "0kf:attr(DSQF7);"}, 15)]  # DSQF7 = teletrabalho
+
+
+def indeed(since, today, cdp="http://localhost:29229"):
+    out, seen = [], set()
+    try:
+        import asyncio
+        from urllib.parse import urlencode
+        from playwright.async_api import async_playwright
+    except ImportError:
+        print("WARN indeed: playwright not installed", file=sys.stderr)
+        return out
+    days = (today - since).days
+    fromage = next((d for d in (1, 3, 7, 14) if d >= days), 14)
+
+    async def run():
+        async with async_playwright() as p:
+            b = await p.chromium.connect_over_cdp(cdp)
+            ctx = b.contexts[0] if b.contexts else await b.new_context()
+            pg = await ctx.new_page()
+            for params, pages in INDEED_SEARCHES:
+                for n in range(pages):
+                    url = "https://pt.indeed.com/jobs?" + urlencode({**params, "fromage": fromage, "start": 10 * n})
+                    try:
+                        await pg.goto(url, timeout=45000)
+                        await pg.wait_for_timeout(5000)
+                        h = await pg.content()
+                    except Exception as e:
+                        print("WARN indeed:", url, e, file=sys.stderr); break
+                    m = re.search(r'window\.mosaic\.providerData\["mosaic-provider-jobcards"\]\s*=\s*(\{.*?\});\s*\n', h, re.S)
+                    if not m:
+                        break
+                    results = json.loads(m.group(1))["metaData"]["mosaicProviderJobCardsModel"]["results"]
+                    new = [r for r in results if r.get("jobkey") and r["jobkey"] not in seen]
+                    for r in new:
+                        seen.add(r["jobkey"])
+                        d = dt.date.fromtimestamp(r["pubDate"] / 1000) if r.get("pubDate") else None
+                        if d and d < since:
+                            continue
+                        rwm = (r.get("remoteWorkModel") or {}).get("type", "")
+                        remote = rwm == "REMOTE_ALWAYS" or bool(r.get("remoteLocation"))
+                        out.append(job("indeed.com", r.get("displayTitle") or r.get("title", ""),
+                                       f"https://pt.indeed.com/viewjob?jk={r['jobkey']}", r.get("company", ""),
+                                       r.get("formattedLocation", ""), "Teletrabalho" if remote else "",
+                                       d.isoformat() if d else "", r.get("formattedRelativeTime", ""), remote=remote))
+                    if not new or 'data-testid="pagination-page-next"' not in h:
+                        break
+                    await pg.wait_for_timeout(2000)
+            await pg.close()
+
+    try:
+        asyncio.run(run())
+    except Exception as e:
+        print("WARN indeed:", e, file=sys.stderr)
+    return out
