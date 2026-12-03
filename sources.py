@@ -415,6 +415,7 @@ def indeed(since, today, cdp="http://localhost:29229"):
             ctx = b.contexts[0] if b.contexts else await b.new_context()
             pg = await ctx.new_page()
             for params, pages in INDEED_SEARCHES:
+                search_seen = set()
                 for n in range(pages):
                     url = "https://pt.indeed.com/jobs?" + urlencode({**params, "fromage": fromage, "start": 10 * n})
                     try:
@@ -427,6 +428,9 @@ def indeed(since, today, cdp="http://localhost:29229"):
                     if not m:
                         break
                     results = json.loads(m.group(1))["metaData"]["mosaicProviderJobCardsModel"]["results"]
+                    keys = {r["jobkey"] for r in results if r.get("jobkey")}
+                    fresh = keys - search_seen
+                    search_seen |= keys
                     new = [r for r in results if r.get("jobkey") and r["jobkey"] not in seen]
                     for r in new:
                         seen.add(r["jobkey"])
@@ -439,7 +443,7 @@ def indeed(since, today, cdp="http://localhost:29229"):
                                        f"https://pt.indeed.com/viewjob?jk={r['jobkey']}", r.get("company", ""),
                                        r.get("formattedLocation", ""), "Teletrabalho" if remote else "",
                                        d.isoformat() if d else "", r.get("formattedRelativeTime", ""), remote=remote))
-                    if not new or 'data-testid="pagination-page-next"' not in h:
+                    if not fresh or 'data-testid="pagination-page-next"' not in h:
                         break
                     await pg.wait_for_timeout(2000)
             await pg.close()
