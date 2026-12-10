@@ -504,7 +504,7 @@ def levels(since, today):
                     d = (r.get("postedAt") or "")[:10]
                     if d and d < since.isoformat():
                         continue
-                    locs = r.get("locations") or []
+                    locs = sorted(r.get("locations") or [], key=lambda l: "coimbra" not in l.lower())  # in_area reads the first
                     remote = r.get("workArrangement") == "remote"
                     loc = ", ".join(locs[:3]) + (" …" if len(locs) > 3 else "")
                     out.append(job("levels.fyi", r.get("title", ""), f"https://www.levels.fyi/jobs?jobId={r['jobId']}",
