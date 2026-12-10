@@ -453,3 +453,65 @@ def indeed(since, today, cdp="http://localhost:29229"):
     except Exception as e:
         print("WARN indeed:", e, file=sys.stderr)
     return out
+
+
+# ---------------- Levels.fyi (official MCP server, streamable HTTP; the web job board returns 403) ----------------
+LEVELS_MCP = "https://mcp.levels.fyi/"
+LEVELS_QUERIES = ["software engineer", "developer", "QA", "IT"]  # anonymous free tier is rate-limited: keep calls few
+LEVELS_SEARCHES = [({"locationSlug": "coimbra-prt"}, 2),
+                   ({"locationSlug": "portugal", "workArrangements": ["remote"]}, 4)]
+
+
+def _levels_call(sess, n, method, params):
+    r = sess.post(LEVELS_MCP, timeout=60, json={"jsonrpc": "2.0", "id": n, "method": method, "params": params},
+                  headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+    r.raise_for_status()
+    r.encoding = "utf-8"
+    data = [l[5:].strip() for l in r.text.splitlines() if l.startswith("data:")]
+    return json.loads(data[-1]) if data else r.json()
+
+
+def levels(since, today):
+    out, seen = [], set()
+    sess = requests.Session()
+    try:
+        _levels_call(sess, 0, "initialize", {"protocolVersion": "2025-03-26", "capabilities": {},
+                                             "clientInfo": {"name": "job-digest", "version": "1"}})
+    except Exception as e:
+        print("WARN levels:", e, file=sys.stderr)
+        return out
+    days = max((today - since).days, 1)
+    n = 0
+    for base, pages in LEVELS_SEARCHES:
+        for q in LEVELS_QUERIES:
+            offset = None
+            for _ in range(pages):
+                args = {**base, "query": q, "postedWithinDays": days, "limit": 25, "sortBy": "date_published"}
+                if offset:
+                    args["offset"] = offset
+                n, text = n + 1, ""
+                try:
+                    res = _levels_call(sess, n, "tools/call", {"name": "search-jobs", "arguments": args})["result"]
+                    text = (res.get("content") or [{}])[0].get("text", "")
+                    data = res.get("structuredContent") or json.loads(text)
+                except Exception as e:
+                    print("WARN levels:", q, base, e, text[:200], file=sys.stderr)
+                    return out
+                for r in data.get("jobs", []):
+                    if not r.get("jobId") or r["jobId"] in seen:
+                        continue
+                    seen.add(r["jobId"])
+                    d = (r.get("postedAt") or "")[:10]
+                    if d and d < since.isoformat():
+                        continue
+                    locs = r.get("locations") or []
+                    remote = r.get("workArrangement") == "remote"
+                    loc = ", ".join(locs[:3]) + (" …" if len(locs) > 3 else "")
+                    out.append(job("levels.fyi", r.get("title", ""), f"https://www.levels.fyi/jobs?jobId={r['jobId']}",
+                                   r.get("company", ""), loc, "Remoto" if remote else (r.get("workArrangement") or ""),
+                                   d, "", remote=remote))
+                offset = data.get("nextOffset")
+                if not offset:
+                    break
+                time.sleep(1)
+    return out
