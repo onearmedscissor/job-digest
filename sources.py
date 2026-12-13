@@ -608,7 +608,9 @@ def alertaemprego(since, today, profile="it"):
                 reg = re.search(r'<span class="job-region">(.*?)</span>', c, re.S)
                 title = clean(t.group(2))
                 loc = clean(reg.group(1)) if reg else ""
-                rem = is_remote or bool(re.search(r"remot|teletrabalho", (title + " " + loc).lower()))
+                txt = (title + " " + loc).lower()
+                hybrid = bool(re.search(r"h[íi]brid|parcial|misto|presencial", txt))
+                rem = (not hybrid) and (is_remote or bool(re.search(r"remot|teletrabalho", txt)))
                 out.append(job("alertaemprego.pt", title, href, comp.group(1) if comp else "", loc,
                                "Remoto" if rem else "", "", "", remote=rem))
             if f"p={page + 1}" not in r.text:
@@ -647,7 +649,8 @@ def expressoemprego(since, today, profile="it"):
             seen.add(href)
             loc = clean(meta.group(4)).strip(" ,") if meta else ""
             title = clean(t.group(2))
-            rem = bool(re.search(r"remot|teletrabalho", (title + " " + loc).lower()))
+            txt = (title + " " + loc).lower()
+            rem = (not re.search(r"h[íi]brid|parcial|misto|presencial", txt)) and bool(re.search(r"remot|teletrabalho", txt))
             out.append(job("expressoemprego.pt", title, href, comp.group(1) if comp else "", loc,
                            "Remoto" if rem else "", d.isoformat() if d else "", remote=rem))
         if older == len(boxes) and "page=" in url:
