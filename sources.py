@@ -609,7 +609,7 @@ def alertaemprego(since, today, profile="it"):
                 title = clean(t.group(2))
                 loc = clean(reg.group(1)) if reg else ""
                 txt = (title + " " + loc).lower()
-                hybrid = bool(re.search(r"h[íi]brid|parcial|misto|presencial", txt))
+                hybrid = bool(re.search(r"h[íi]brid|misto|presencial|(?:teletrabalho|remot\w*)\s+parcial|parcialmente\s+remot", txt))
                 rem = (not hybrid) and (is_remote or bool(re.search(r"remot|teletrabalho", txt)))
                 out.append(job("alertaemprego.pt", title, href, comp.group(1) if comp else "", loc,
                                "Remoto" if rem else "", "", "", remote=rem))
@@ -650,7 +650,8 @@ def expressoemprego(since, today, profile="it"):
             loc = clean(meta.group(4)).strip(" ,") if meta else ""
             title = clean(t.group(2))
             txt = (title + " " + loc).lower()
-            rem = (not re.search(r"h[íi]brid|parcial|misto|presencial", txt)) and bool(re.search(r"remot|teletrabalho", txt))
+            hybrid = bool(re.search(r"h[íi]brid|misto|presencial|(?:teletrabalho|remot\w*)\s+parcial|parcialmente\s+remot", txt))
+            rem = (not hybrid) and bool(re.search(r"remot|teletrabalho", txt))
             out.append(job("expressoemprego.pt", title, href, comp.group(1) if comp else "", loc,
                            "Remoto" if rem else "", d.isoformat() if d else "", remote=rem))
         if older == len(boxes) and "page=" in url:
