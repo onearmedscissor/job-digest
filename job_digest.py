@@ -195,7 +195,7 @@ def load_excluded(paths):
         else:
             for u in re.findall(r'https?://[^\s<>"\')]+', raw):
                 urls.add(u.rstrip(".,;"))
-            for m in re.finditer(r"^- \[[^\]]+\]\s+(.+?)\s+[—-]\s+(.+?)\s+[—-]\s+", raw, re.M):
+            for m in re.finditer(r"^- \[[^\]]+\]\s+(.+?)\s+—\s+(.+?)\s+—\s+", raw, re.M):
                 dups.add((norm(m.group(1)), norm(m.group(2))))
     return urls, dups
 
