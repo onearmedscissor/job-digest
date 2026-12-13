@@ -9,7 +9,21 @@ S.headers.update({"User-Agent": UA, "Accept-Language": "pt-PT,pt;q=0.9,en;q=0.8"
 
 LINKEDIN_Q = ('developer OR software OR programador OR programação OR "back-end" OR backend OR junior OR ".NET" OR "C#" '
               'OR QA OR engineer OR engenheiro OR teste OR testing OR tester OR sistemas OR informação')
+LINKEDIN_GERAL_QS = [
+    ('ecologia OR natureza OR sustentabilidade OR "economia circular" OR "zero waste" OR ambiental OR florestal '
+     'OR jardinagem OR agricultura OR biodiversidade OR "espaços verdes" OR resíduos'),
+    ('arte OR museu OR cultura OR biblioteca OR livraria OR editora OR literatura OR jornalismo OR jornalista '
+     'OR redator OR tradutor OR fotografia OR teatro'),
+    ('secretariado OR secretária OR administrativo OR rececionista OR desporto OR "educação física" '
+     'OR "personal trainer" OR treinador OR ginásio OR natação OR pilates OR yoga'),
+]
 IEFP_CONCELHOS = ["COIMBRA", "CONDEIXA-A-NOVA", "MIRANDA DO CORVO", "PENACOVA", "VILA NOVA DE POIARES", "LOUSÃ", "MEALHADA"]
+IEFP_CONCELHOS_50 = IEFP_CONCELHOS + [
+    "CANTANHEDE", "MONTEMOR-O-VELHO", "PENELA", "SOURE", "ANADIA", "MORTÁGUA", "GÓIS", "ARGANIL",
+    "SANTA COMBA DÃO", "ANSIÃO", "CASTANHEIRA DE PERA", "FIGUEIRÓ DOS VINHOS", "POMBAL", "TÁBUA",
+    "OLIVEIRA DO BAIRRO", "MIRA", "FIGUEIRA DA FOZ", "PEDRÓGÃO GRANDE", "ÁGUEDA", "ALVAIÁZERE",
+    "PAMPILHOSA DA SERRA", "CARREGAL DO SAL", "TONDELA", "VAGOS", "ÍLHAVO", "OLIVEIRA DO HOSPITAL",
+]
 
 
 def get(url, method="GET", tries=3, **kw):
@@ -37,27 +51,39 @@ def job(source, title, url, company="", location="", model="", date="", category
 
 
 # ---------------- LinkedIn (guest job search) ----------------
-def linkedin(since, today):
+def linkedin(since, today, profile="it"):
     out, days = [], (today - since).days
-    searches = [("Coimbra", {"location": "Coimbra, Portugal", "distance": "25"}, False, 100),
-                ("Remoto", {"location": "Portugal", "f_WT": "2"}, True, 700)]
-    for _, params, remote, limit in searches:
-        for start in range(0, limit, 10):
-            r = get("https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search",
-                    params={"keywords": LINKEDIN_Q, "f_TPR": f"r{days * 86400}", "start": start, **params})
-            if not r or "base-card" not in r.text:
-                break
-            for card in r.text.split('<li')[1:]:
-                t = re.search(r'base-search-card__title">(.*?)<', card, re.S)
-                u = re.search(r'href="(https://[a-z]+\.linkedin\.com/jobs/view/[^"?]+)', card)
-                if not t or not u:
-                    continue
-                c = re.search(r'base-search-card__subtitle">(.*?)</h4>', card, re.S)
-                loc = re.search(r'job-search-card__location">(.*?)<', card, re.S)
-                d = re.search(r'datetime="([\d-]+)"', card)
-                out.append(job("linkedin.com", t.group(1), u.group(1), c.group(1) if c else "", loc.group(1) if loc else "",
-                               "Remoto" if remote else "", d.group(1) if d else "", remote=remote))
-            time.sleep(1.5)
+    if profile == "geral":
+        queries = LINKEDIN_GERAL_QS
+        searches = [("Coimbra", {"location": "Coimbra, Portugal", "distance": "35"}, False, 60),
+                    ("Remoto", {"location": "Portugal", "f_WT": "2"}, True, 120)]
+    else:
+        queries = [LINKEDIN_Q]
+        searches = [("Coimbra", {"location": "Coimbra, Portugal", "distance": "25"}, False, 100),
+                    ("Remoto", {"location": "Portugal", "f_WT": "2"}, True, 700)]
+    for q in queries:
+        for _, params, remote, limit in searches:
+            for start in range(0, limit, 10):
+                r = get("https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search",
+                        params={"keywords": q, "f_TPR": f"r{days * 86400}", "start": start, **params})
+                if not r or "base-card" not in r.text:
+                    break
+                for card in r.text.split('<li')[1:]:
+                    t = re.search(r'base-search-card__title">(.*?)<', card, re.S)
+                    u = re.search(r'href="(https://[a-z]+\.linkedin\.com/jobs/view/[^"?]+)', card)
+                    if not t or not u:
+                        continue
+                    c = re.search(r'base-search-card__subtitle">(.*?)</h4>', card, re.S)
+                    loc = re.search(r'job-search-card__location">(.*?)<', card, re.S)
+                    d = re.search(r'datetime="([\d-]+)"', card)
+                    title_s, loc_s = clean(t.group(1)), clean(loc.group(1)) if loc else ""
+                    rem = remote
+                    if profile == "geral" and remote and not re.search(r"remot|teletrabalho", (title_s + " " + loc_s).lower()):
+                        if re.search(r"jardineir|florestal|rececionist|rece[çc][ãa]o|front[- ]?(desk|office)|impress[ãa]o|agr[íi]col|nadador", title_s.lower()):
+                            rem = False
+                    out.append(job("linkedin.com", title_s, u.group(1), c.group(1) if c else "", loc_s,
+                                   "Remoto" if rem else "", d.group(1) if d else "", remote=rem))
+                time.sleep(1.5)
     return out
 
 
@@ -169,26 +195,34 @@ def teamlyzer(since, today):
     return out
 
 
-# ---------------- Bolsa de Emprego da Ordem dos Engenheiros (área Informática) ----------------
-def ordemengenheiros(since, today):
+# ---------------- Bolsa de Emprego da Ordem dos Engenheiros ----------------
+def ordemengenheiros(since, today, profile="it"):
     out, base = [], "https://bolsaemprego.ordemdosengenheiros.pt"
     s = requests.Session(); s.headers.update(S.headers)
+    if profile == "geral":
+        areas = [("2", "Ambiente"), ("5", "Florestal"), ("1", "Agronómica"), ("12", "Química e Biológica")]
+        is_it = False
+    else:
+        areas = [("7", "Informática")]
+        is_it = True
     try:
-        h = s.post(base + "/pt/procurar-emprego-publico/", data={"areas[]": "7", "q": ""}, timeout=40).text
-        for page in range(1, 20):
-            for blk in h.split('class="offer-tablet-desktop"')[1:]:
-                f = lambda cls: (re.search(rf'<div class="{cls}">(.*?)</div>', blk.split('class="offer-details"', 1)[-1], re.S) or [None, ""])[1]
-                u = re.search(r'href="(/pt/procurar-emprego-publico/[^"]+-ref-[^"]+)"', blk)
-                if not u:
-                    continue
-                loc, title = clean(f("city")), f("name")
-                remote = bool(re.search(r"remot|teletrabalho", (loc + " " + title).lower()))
-                out.append(job("ordemengenheiros.pt", title, base + u.group(1), f("employer"), loc, "Remoto" if remote else "",
-                               "", "Informática; validade " + clean(f("expiration")), remote=remote, it=True))
-            if f"pagina-{page + 1}/" not in h:
-                break
-            h = s.get(f"{base}/pt/procurar-emprego-publico/pagina-{page + 1}/", timeout=40).text
-            time.sleep(1)
+        for area_id, area_name in areas:
+            h = s.post(base + "/pt/procurar-emprego-publico/", data={"areas[]": area_id, "q": ""}, timeout=40).text
+            for page in range(1, 20):
+                for blk in h.split('class="offer-tablet-desktop"')[1:]:
+                    f = lambda cls: (re.search(rf'<div class="{cls}">(.*?)</div>', blk.split('class="offer-details"', 1)[-1], re.S) or [None, ""])[1]
+                    u = re.search(r'href="(/pt/procurar-emprego-publico/[^"]+-ref-[^"]+)"', blk)
+                    if not u:
+                        continue
+                    loc, title = clean(f("city")), f("name")
+                    remote = bool(re.search(r"remot|teletrabalho", (loc + " " + title).lower()))
+                    cat_txt = f"{area_name}; validade " + clean(f("expiration")) if is_it else "validade " + clean(f("expiration"))
+                    out.append(job("ordemengenheiros.pt", title, base + u.group(1), f("employer"), loc, "Remoto" if remote else "",
+                                   "", cat_txt, remote=remote, it=is_it))
+                if f"pagina-{page + 1}/" not in h:
+                    break
+                h = s.get(f"{base}/pt/procurar-emprego-publico/pagina-{page + 1}/", timeout=40).text
+                time.sleep(1)
     except Exception as e:
         print("WARN ordemengenheiros:", e, file=sys.stderr)
     return out
@@ -225,9 +259,10 @@ def netemprego(since, today):
 
 
 # ---------------- IEFP (iefponline) ----------------
-def iefp(since, today):
+def iefp(since, today, profile="it"):
     out = []
-    queries = [({"concelho_facet": c}, False) for c in IEFP_CONCELHOS] + [({"prestacao_trabalho": "Teletrabalho"}, True)]
+    concelhos = IEFP_CONCELHOS_50 if profile == "geral" else IEFP_CONCELHOS
+    queries = [({"concelho_facet": c}, False) for c in concelhos] + [({"prestacao_trabalho": "Teletrabalho"}, True)]
     for extra, remote in queries:
         r = get("https://iefponline.iefp.pt/IEFP/pesquisas/search.do", method="POST",
                 data={"cat": "ofertaEmprego", "action": "search", "submissao": "Semana", "resultsPerPage": "200", **extra})
@@ -249,10 +284,19 @@ def iefp(since, today):
 
 
 # ---------------- BEP - Bolsa de Emprego Público ----------------
-def bep(since, today):
+BEP_GERAL_TERMS = (
+    "ambiente", "florestal", "ecologia", "sustentabilidade", "jardineiro", "espaços verdes",
+    "cultura", "biblioteca", "museu", "arquivo", "comunicação", "secretariado", "administrativo", "desporto",
+)
+
+
+def bep(since, today, profile="it"):
     out, u = [], "https://www.bep.gov.pt/pages/oferta/Oferta_Pesquisa_basica.aspx"
     p = "ctl00$ctl00$FormMasterContentPlaceHolder$ContentPlaceHolder1$"
-    for term in ("informática", "sistemas", "software", "programador", "tecnologias de informação", "engenheiro informático"):
+    terms = BEP_GERAL_TERMS if profile == "geral" else (
+        "informática", "sistemas", "software", "programador", "tecnologias de informação", "engenheiro informático"
+    )
+    for term in terms:
         s = requests.Session(); s.headers.update(S.headers)
         try:
             h = s.get(u, timeout=40).text
@@ -342,7 +386,7 @@ def ucapply(since, today):
 
 
 # ---------------- SAPO Emprego (needs a real browser: Chrome via CDP) ----------------
-def sapo(since, today, cdp="http://localhost:29229"):
+def sapo(since, today, cdp="http://localhost:29229", profile="it"):
     out = []
     try:
         import asyncio
@@ -350,13 +394,14 @@ def sapo(since, today, cdp="http://localhost:29229"):
     except ImportError:
         print("WARN sapo: playwright not installed", file=sys.stderr)
         return out
+    urls = SAPO_GERAL_URLS if profile == "geral" else SAPO_URLS
 
     async def run():
         async with async_playwright() as p:
             b = await p.chromium.connect_over_cdp(cdp)
             ctx = b.contexts[0] if b.contexts else await b.new_context()
             pg = await ctx.new_page()
-            for url, remote in SAPO_URLS:
+            for url, remote in urls:
                 try:
                     await pg.goto(url, timeout=45000)
                     await pg.wait_for_timeout(6000)
@@ -388,6 +433,16 @@ def sapo(since, today, cdp="http://localhost:29229"):
 
 SAPO_URLS = [("https://emprego.sapo.pt/offers?local=coimbra&categoria=informatica-tecnologias", False),
              ("https://emprego.sapo.pt/offers?local=coimbra&categoria=engenharia", False)]
+SAPO_GERAL_URLS = [
+    ("https://emprego.sapo.pt/offers?local=coimbra", False),
+    ("https://emprego.sapo.pt/offers?local=coimbra&categoria=administracao-secretariado", False),
+    ("https://emprego.sapo.pt/offers?local=coimbra&categoria=agricultura-florestas-pescas", False),
+    ("https://emprego.sapo.pt/offers?local=coimbra&categoria=comunicacao-jornalismo", False),
+    ("https://emprego.sapo.pt/offers?local=coimbra&categoria=desporto-lazer", False),
+    ("https://emprego.sapo.pt/offers?local=coimbra&categoria=ambiente-ecologia", False),
+    ("https://emprego.sapo.pt/offers?local=coimbra&categoria=artes-cultura", False),
+    ("https://emprego.sapo.pt/offers?regime=teletrabalho", True),
+]
 
 
 # ---------------- Indeed (needs a real browser: Chrome via CDP) ----------------
@@ -395,9 +450,13 @@ INDEED_Q = ("developer OR software OR programador OR backend OR \"back-end\" OR 
             "OR engineer OR engenheiro OR tester OR testing OR sistemas OR informática")
 INDEED_SEARCHES = [({"l": "Coimbra", "radius": "25"}, 10),
                    ({"q": INDEED_Q, "l": "Portugal", "sc": "0kf:attr(DSQF7);"}, 15)]  # DSQF7 = teletrabalho
+INDEED_GERAL_Q = ("secretariado OR administrativo OR jornalista OR tradutor OR sustentabilidade OR ambiente "
+                  "OR editora OR biblioteca OR desporto OR cultura OR florestal OR jardinagem")
+INDEED_GERAL_SEARCHES = [({"l": "Coimbra", "radius": "50"}, 12),
+                         ({"q": INDEED_GERAL_Q, "l": "Portugal", "sc": "0kf:attr(DSQF7);"}, 10)]
 
 
-def indeed(since, today, cdp="http://localhost:29229"):
+def indeed(since, today, cdp="http://localhost:29229", profile="it"):
     out, seen = [], set()
     try:
         import asyncio
@@ -408,13 +467,14 @@ def indeed(since, today, cdp="http://localhost:29229"):
         return out
     days = (today - since).days
     fromage = next((d for d in (1, 3, 7, 14) if d >= days), 14)
+    searches = INDEED_GERAL_SEARCHES if profile == "geral" else INDEED_SEARCHES
 
     async def run():
         async with async_playwright() as p:
             b = await p.chromium.connect_over_cdp(cdp)
             ctx = b.contexts[0] if b.contexts else await b.new_context()
             pg = await ctx.new_page()
-            for params, pages in INDEED_SEARCHES:
+            for params, pages in searches:
                 search_seen = set()
                 for n in range(pages):
                     url = "https://pt.indeed.com/jobs?" + urlencode({**params, "fromage": fromage, "start": 10 * n})
@@ -514,4 +574,83 @@ def levels(since, today):
                 if not offset:
                     break
                 time.sleep(1)
+    return out
+
+
+# ---------------- alertaemprego.pt ----------------
+def alertaemprego(since, today, profile="it"):
+    out, seen = [], set()
+    regions = [("coimbra", 15), ("aveiro", 6), ("leiria", 6), ("viseu", 6)] if profile == "geral" else [("coimbra", 10)]
+    targets = [(f"https://www.alertaemprego.pt/ver-ofertas-empregos/{reg}", pages, False) for reg, pages in regions]
+    targets += [
+        ("https://www.alertaemprego.pt/ver-ofertas-empregos?job_searcher%5Bquery%5D=teletrabalho", 5, True),
+        ("https://www.alertaemprego.pt/ver-ofertas-empregos?job_searcher%5Bquery%5D=remoto", 5, True),
+    ]
+    for base, max_pages, is_remote in targets:
+        sep = "&" if "?" in base else "?"
+        for page in range(1, max_pages + 1):
+            url = base if page == 1 else f"{base}{sep}p={page}"
+            r = get(url)
+            if not r:
+                break
+            cards = r.text.split('<li class="job-listing"')[1:]
+            if not cards:
+                break
+            for c in cards:
+                t = re.search(r'<a class="job-title" href="([^"]+)">\s*<h4[^>]*>(.*?)</h4>', c, re.S)
+                if not t:
+                    continue
+                href = "https://www.alertaemprego.pt" + html.unescape(t.group(1)).split("?")[0]
+                if href in seen:
+                    continue
+                seen.add(href)
+                comp = re.search(r'<span class="job-company">(.*?)</span>', c, re.S)
+                reg = re.search(r'<span class="job-region">(.*?)</span>', c, re.S)
+                title = clean(t.group(2))
+                loc = clean(reg.group(1)) if reg else ""
+                rem = is_remote or bool(re.search(r"remot|teletrabalho", (title + " " + loc).lower()))
+                out.append(job("alertaemprego.pt", title, href, comp.group(1) if comp else "", loc,
+                               "Remoto" if rem else "", "", "", remote=rem))
+            if f"p={page + 1}" not in r.text:
+                break
+            time.sleep(0.8)
+    return out
+
+
+# ---------------- expressoemprego.pt ----------------
+def expressoemprego(since, today, profile="it"):
+    out, seen = [], set()
+    urls = ["https://expressoemprego.pt/emprego/ofertas-da-semana"] + [
+        f"https://expressoemprego.pt/ofertas-emprego?order=data&page={p}" for p in range(1, 11)
+    ]
+    for url in urls:
+        r = get(url)
+        if not r:
+            continue
+        boxes = r.text.split('resultadosBox')[1:]
+        if not boxes:
+            continue
+        older = 0
+        for b in boxes:
+            t = re.search(r'<h3[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', b, re.S)
+            if not t:
+                continue
+            href = "https://expressoemprego.pt" + t.group(1)
+            if href in seen:
+                continue
+            comp = re.search(r'<h4[^>]*>(.*?)</h4>', b, re.S)
+            meta = re.search(r'(\d{2})\.(\d{2})\.(\d{4})\s*<span[^>]*>\|</span>\s*([^<]+)', b, re.S)
+            d = dt.date(int(meta.group(3)), int(meta.group(2)), int(meta.group(1))) if meta else None
+            if d and d < since:
+                older += 1
+                continue
+            seen.add(href)
+            loc = clean(meta.group(4)).strip(" ,") if meta else ""
+            title = clean(t.group(2))
+            rem = bool(re.search(r"remot|teletrabalho", (title + " " + loc).lower()))
+            out.append(job("expressoemprego.pt", title, href, comp.group(1) if comp else "", loc,
+                           "Remoto" if rem else "", d.isoformat() if d else "", remote=rem))
+        if older == len(boxes) and "page=" in url:
+            break
+        time.sleep(0.8)
     return out
