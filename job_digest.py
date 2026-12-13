@@ -245,7 +245,7 @@ def collect(days):
 
 
 EXTRA_SOURCES = ["linkedin", "landingjobs", "sapo", "cargadetrabalhos", "tecnojobs", "teamlyzer", "ordemengenheiros",
-                 "netemprego", "iefp", "bep", "portalemprego", "foundever", "ucapply", "indeed"]
+                 "netemprego", "iefp", "bep", "portalemprego", "foundever", "ucapply", "indeed", "levels"]
 SOURCE_STATS = {}
 
 
@@ -278,7 +278,7 @@ def collect_extra(since, today):
 
 
 def render(jobs, since, today):
-    subject = f"Ofertas de emprego Coimbra/Remoto — {since:%d/%m} a {today:%d/%m/%Y} ({len(jobs)})"
+    subject = f"[Devin AI] Ofertas de emprego Coimbra/Remoto — {since:%d/%m} a {today:%d/%m/%Y} ({len(jobs)})"
     rows_html, lines = [], [subject, ""]
     for src in sorted({j["source"] for j in jobs}):
         sj = [j for j in jobs if j["source"] == src]
