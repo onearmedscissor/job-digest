@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Weekly job digest: Coimbra (<=20 km) or 100% remote offers matching IT keywords, from several Portuguese job sites."""
-import argparse, datetime as dt, html, json, math, os, re, smtplib, ssl, sys, time, unicodedata, urllib.request
+import argparse, datetime as dt, html, inspect, json, math, os, re, smtplib, ssl, sys, time, unicodedata, urllib.request
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
@@ -32,6 +32,13 @@ TOWNS = {  # sede de concelho / localidades relevantes -> (lat, lon)
     "portalegre": (39.2967, -7.4285), "madeira": (32.6669, -16.9241), "funchal": (32.6669, -16.9241), "acores": (37.7412, -25.6756),
     "ponta delgada": (37.7412, -25.6756), "lisbon": (38.7223, -9.1393), "oporto": (41.1579, -8.6291), "marinha grande": (39.7480, -8.9320),
     "ourem": (39.6580, -8.5770), "torres vedras": (39.0910, -9.2580), "alcobaca": (39.5520, -8.9770), "batalha": (39.6600, -8.8250),
+    "agueda": (40.5772, -8.4444), "vagos": (40.5540, -8.6810), "alvaiazere": (39.8240, -8.3820),
+    "figueiro dos vinhos": (39.9030, -8.2750), "tondela": (40.5170, -8.0810),
+    "santa comba dao": (40.3970, -8.1310), "carregal do sal": (40.4330, -7.9990),
+    "ferreira do zezere": (39.6940, -8.2900), "serta": (39.8010, -8.0990),
+    "pedrogao grande": (39.9170, -8.1450), "albergaria-a-velha": (40.6930, -8.4810),
+    "estarreja": (40.7530, -8.5710), "nelas": (40.5300, -7.8510),
+    "seia": (40.4200, -7.7030), "gouveia": (40.4930, -7.5930),
 }
 KEYWORDS = [
     ("back-end", r"\bback[- ]?end\b"), ("programação", r"\bprograma(cao|dor|dora|dores)\b"),
@@ -50,6 +57,60 @@ IT_CONTEXT = (r"informatic|software|\bti\b|\bit\b|\btic\b|tecnologias? d[ae] inf
               r"telecomunica|infraestrutura|infrastructure|sysadmin|administrador de sistemas|linux|windows|helpdesk|suporte informatico|\berp\b|\bcrm\b|"
               r"digital|tecnologi|technology|tech\b|it support|solutions? architect|arquitet[oa] de solucoes|scrum|agile|product owner|ux|ui\b")
 
+GERAL_KEYWORDS = [
+    # Trabalhos ao ar livre
+    ("ar livre", r"\bar livre\b|\boutdoor\b"),
+    ("florestal", r"\bflorest(a|al|ais)\b|\bsilvicult|\bsapador|\bguarda[- ]florestal\b"),
+    ("jardinagem", r"\bjardina(gem|r)\b|\bjardineir[oa]s?\b|\bespacos verdes\b|\bparques e jardins\b|\bpaisagis"),
+    ("agricultura", r"\bagricult|\bagricol[oa]s?\b|\bagronom|\bhorticult|\bviticult|\bapicult|\bviveir[oa]s?\b"),
+    ("ecoturismo", r"\becoturism|\bguia de natureza\b|\banimacao turistica\b|\bturismo de natureza\b"),
+    # Ecologia & Natureza
+    ("ecologia", r"\becologi|\becolog[oa]s?\b|\bbiodiversidade\b|\becossistem|\bconservacao da natureza\b"),
+    ("natureza", r"\bnatureza\b|\bparque natural\b|\breserva natural\b|\bfauna\b|\bflora\b"),
+    ("ambiente", r"\bambiental\b|\bambientais\b|\b(engenharia|engenheir[oa]|tecnic[oa]|gestao|educacao|ciencias) d[eo] ambiente\b|\bbiologi|\bbiolog[oa]s?\b|\brecursos hidricos\b"),
+    # Sustentabilidade, Economia Circular & Zero Waste
+    ("sustentabilidade", r"\bsustentabil|\bsustentave(l|is)\b|\besg\b|\bdescarboniza|\balteracoes climaticas\b|\btransicao energetica\b|\benergias renovaveis\b|\bpegada de carbono\b"),
+    ("economia circular", r"\beconomia circular\b|\bcircularidade\b|\bgestao de residuos\b|\bvalorizacao de residuos\b|\breciclagem\b|\bcompostagem\b|\bupcycling\b"),
+    ("zero waste", r"\bzero[- ]waste\b|\bdesperdicio zero\b|\bsem desperdicio\b|\bprodutos biologicos\b"),
+    # Arte
+    ("arte", r"\barte\b|\bartes\b|\bartist(a|ico|ica)s?\b|\bbelas[- ]artes\b|\bgaleria de arte\b|\bcurador|\bmuseu\b|\bmuseolog|\bpatrimonio cultural\b|\bgestao cultural\b|\banimacao cultural\b|\bproducao cultural\b"),
+    ("artes performativas/visuais", r"\bteatro\b|\bcenografi|\bfotograf[oa]s?\b|\bfotografia\b|\bilustrad|\bceramic[ao]\b|\bescultur|\bartesanat|\bcinema\b|\bmusica\b"),
+    # Livros & Literatura
+    ("livros/biblioteca", r"\blivros?\b|\blivraria\b|\blivreir[oa]s?\b|\bbibliotec|\barquivist|\bgestao documental\b"),
+    ("literatura/editorial", r"\bliteratur|\bliterari[oa]\b|\beditora\b|\beditorial\b|\brevisor[a]? de texto\b|\brevisao de texto\b|\btradut|\btraducao\b|\bescritor[a]?\b"),
+    # Jornalismo
+    ("jornalismo", r"\bjornalis|\bcomunicacao social\b|\bassessoria de imprensa\b|\breporter\b|\bredator[a]?\b|\bredacao\b|\bcopywriter\b|\bconteudos?\b|\bpodcast\b|\bradio\b"),
+    # Secretariado
+    ("secretariado", r"\bsecretariad|\bsecretari[oa]s?\b|\bassistente administrativ|\btecnic[oa] administrativ|\bauxiliar administrativ|\bapoio administrativ|\boffice manager\b|\brececionista\b|\brececao\b|\bfront[- ]?office\b|\bback[- ]?office\b"),
+    # Desporto
+    ("desporto", r"\bdesport|\beducacao fisica\b|\bpersonal trainer\b|\btreinador[a]?\b|\bginasi[oa]\b|\bfitness\b|\bnatacao\b|\bnadador[- ]salvador\b|\bpilates\b|\byoga\b|\batividade fisica\b|\bfisiologia do exercicio\b|\bpadel\b|\btenis\b|\bsurf\b|\bcanoagem\b"),
+]
+
+EXTRA_SOURCES = ["linkedin", "landingjobs", "sapo", "cargadetrabalhos", "tecnojobs", "teamlyzer", "ordemengenheiros",
+                 "netemprego", "iefp", "bep", "portalemprego", "foundever", "ucapply", "indeed", "levels"]
+GERAL_EXTRA_SOURCES = ["linkedin", "sapo", "alertaemprego", "bep", "cargadetrabalhos", "ordemengenheiros",
+                       "netemprego", "iefp", "tecnojobs", "teamlyzer", "portalemprego", "foundever", "ucapply",
+                       "indeed", "expressoemprego"]
+
+PROFILES = {
+    "it": dict(
+        max_km=MAX_KM,
+        keywords=KEYWORDS,
+        eng_it_only=True,
+        subject_prefix="[Devin AI] Ofertas de emprego Coimbra/Remoto",
+        use_itjobs=True,
+        extra_sources=EXTRA_SOURCES,
+    ),
+    "geral": dict(
+        max_km=50,
+        keywords=GERAL_KEYWORDS,
+        eng_it_only=False,
+        subject_prefix="[Devin AI] Ofertas (Natureza, Cultura, Secretariado, Desporto) Coimbra/Remoto",
+        use_itjobs=False,
+        extra_sources=GERAL_EXTRA_SOURCES,
+    ),
+}
+
 
 def norm(s):
     s = unicodedata.normalize("NFKD", s or "")
@@ -62,10 +123,11 @@ def km(a, b):
     return 6371 * 2 * math.asin(math.sqrt(h))
 
 
-def matched_keywords(text, it_source=False):
+def matched_keywords(text, it_source=False, profile="it"):
+    cfg = PROFILES[profile]
     t = norm(text)
-    kws = [k for k, rx in KEYWORDS if re.search(rx, t)]
-    if not it_source and not re.search(IT_CONTEXT, t):
+    kws = [k for k, rx in cfg["keywords"] if re.search(rx, t)]
+    if cfg["eng_it_only"] and not it_source and not re.search(IT_CONTEXT, t):
         kws = [k for k in kws if k not in ENG_KEYWORDS]
     return kws
 
@@ -75,30 +137,67 @@ def towns_in(text):
     return [n for n in TOWNS if re.search(r"\b" + re.escape(norm(n).replace("-", " ")) + r"\b", t)]
 
 
-def in_area(location, title=""):
+def in_area(location, title="", max_km=MAX_KM):
     """Location-based check for sources searched nationwide or by district: the specific place (first segment of the
-    location) or the title must name a town within MAX_KM; unknown places are accepted only if they mention Coimbra."""
+    location) or the title must name a town within max_km; unknown places are accepted only if they mention Coimbra."""
     loc = location or ""
     hierarchical = "·" in loc or re.search(r",\s*portugal\s*$", norm(loc))
     parts = [re.split(r"[·,]", loc)[0]] if hierarchical else re.split(r"[,/|;(]| - | ou | e ", loc)
     for p in parts:
         found = towns_in(p)
-        if found and any(km(COIMBRA, TOWNS[n]) <= MAX_KM for n in found):
+        if found and any(km(COIMBRA, TOWNS[n]) <= max_km for n in found):
             return True
     if any(towns_in(p) for p in parts):
         return False
     found = towns_in(title)
     if found:
-        return any(km(COIMBRA, TOWNS[n]) <= MAX_KM for n in found)
+        return any(km(COIMBRA, TOWNS[n]) <= max_km for n in found)
     return "coimbra" in norm(loc)
 
 
-def near_coimbra(text):
-    """True if no far town is mentioned, or at least one mentioned town is within MAX_KM."""
+def near_coimbra(text, max_km=MAX_KM):
+    """True if no far town is mentioned, or at least one mentioned town is within max_km."""
     found = towns_in(text)
     if not found:
         return True
-    return any(km(COIMBRA, TOWNS[n]) <= MAX_KM for n in found)
+    return any(km(COIMBRA, TOWNS[n]) <= max_km for n in found)
+
+
+def load_excluded(paths):
+    """Load previously sent job URLs and (norm(title), norm(company)) pairs from JSON or plain-text files."""
+    urls, dups = set(), set()
+    for p in paths or ():
+        if not p or not os.path.exists(p):
+            continue
+        raw = open(p, encoding="utf-8", errors="replace").read()
+        try:
+            data = json.loads(raw)
+        except Exception:
+            data = None
+        if isinstance(data, list):
+            for x in data:
+                if isinstance(x, str):
+                    urls.add(x.strip())
+                elif isinstance(x, dict):
+                    if x.get("url"):
+                        urls.add(x["url"].strip())
+                    if x.get("title") and x.get("company"):
+                        dups.add((norm(x["title"]), norm(x["company"])))
+        elif isinstance(data, dict):
+            for u in data.get("urls", []):
+                urls.add(str(u).strip())
+            for x in data.get("jobs", []):
+                if isinstance(x, dict):
+                    if x.get("url"):
+                        urls.add(x["url"].strip())
+                    if x.get("title") and x.get("company"):
+                        dups.add((norm(x["title"]), norm(x["company"])))
+        else:
+            for u in re.findall(r'https?://[^\s<>"\')]+', raw):
+                urls.add(u.rstrip(".,;"))
+            for m in re.finditer(r"^- \[[^\]]+\]\s+(.+?)\s+—\s+(.+?)\s+—\s+", raw, re.M):
+                dups.add((norm(m.group(1)), norm(m.group(2))))
+    return urls, dups
 
 
 def fetch(url, encoding="utf-8", tries=3):
@@ -201,39 +300,51 @@ def netempregos(params, since):
     return out
 
 
-def collect(days):
+def collect(days, profile="it", exclude=None):
+    cfg = PROFILES[profile]
+    max_km = cfg["max_km"]
+    SOURCE_STATS.clear()
     today = dt.date.today()
     since = today - dt.timedelta(days=days)
     jobs = []
-    # itjobs: distrito de Coimbra (qualquer modelo) + 100% remoto (qualquer local)
-    for j in itjobs("location=8", since, today):
-        if near_coimbra(j["location"] + " " + j["title"]) or j["model"] == "Remoto":
-            j["reason"] = "Remoto" if j["model"] == "Remoto" else "Coimbra"
+    if cfg["use_itjobs"]:
+        # itjobs: distrito de Coimbra (qualquer modelo) + 100% remoto (qualquer local)
+        for j in itjobs("location=8", since, today):
+            if near_coimbra(j["location"] + " " + j["title"], max_km) or j["model"] == "Remoto":
+                j["reason"] = "Remoto" if j["model"] == "Remoto" else "Coimbra"
+                jobs.append(j)
+        for j in itjobs("work_model=1", since, today):
+            j["reason"] = "Remoto"
             jobs.append(j)
-    for j in itjobs("work_model=1", since, today):
-        j["reason"] = "Remoto"
-        jobs.append(j)
-    # net-empregos: zona Coimbra, Mealhada (zona Aveiro) e Teletrabalho (todas as zonas)
+    # net-empregos: zona Coimbra, zonas próximas e Teletrabalho (todas as zonas)
     for j in netempregos("cidade=&categoria=0&zona=9&tipo=0", since):
-        if near_coimbra(j["title"]):
+        if near_coimbra(j["title"], max_km):
             j["reason"] = "Coimbra"
             jobs.append(j)
-    for j in netempregos("cidade=Mealhada&categoria=0&zona=4&tipo=0", since):
-        if "mealhada" in norm(j["title"]):
-            j["reason"] = "Coimbra (Mealhada)"
-            jobs.append(j)
+    if profile == "geral":
+        for j in netempregos("cidade=&categoria=0&zona=4&tipo=0", since):
+            if in_area(j["location"], j["title"], max_km):
+                j["reason"] = "Coimbra (≤50 km)"
+                jobs.append(j)
+    else:
+        for j in netempregos("cidade=Mealhada&categoria=0&zona=4&tipo=0", since):
+            if "mealhada" in norm(j["title"]):
+                j["reason"] = "Coimbra (Mealhada)"
+                jobs.append(j)
     for j in netempregos("cidade=&categoria=0&zona=0&tipo=4", since):
         j["reason"] = "Teletrabalho"
         jobs.append(j)
-    for src in ("itjobs.pt", "net-empregos.com"):
+    core_sources = ("itjobs.pt", "net-empregos.com") if cfg["use_itjobs"] else ("net-empregos.com",)
+    for src in core_sources:
         n = sum(j["source"] == src for j in jobs)
         SOURCE_STATS[src] = (n, n, 0)
         if n == 0:
             print(f"WARN {src}: 0 ofertas", file=sys.stderr)
-    jobs += collect_extra(since, today)
-    seen, result = set(), []
+    jobs += collect_extra(since, today, profile=profile)
+    excl_urls, excl_dups = load_excluded(exclude)
+    seen, result = set(excl_urls) | set(excl_dups), []
     for j in jobs:
-        kws = matched_keywords(j["title"] + " " + j["category"], j.get("it", False))
+        kws = matched_keywords(j["title"] + " " + j["category"], j.get("it", False), profile=profile)
         dup = (norm(j["title"]), norm(j["company"]))
         if not kws or j["url"] in seen or (j["company"] and dup in seen):
             continue
@@ -244,18 +355,22 @@ def collect(days):
     return result, since, today
 
 
-EXTRA_SOURCES = ["linkedin", "landingjobs", "sapo", "cargadetrabalhos", "tecnojobs", "teamlyzer", "ordemengenheiros",
-                 "netemprego", "iefp", "bep", "portalemprego", "foundever", "ucapply", "indeed", "levels"]
 SOURCE_STATS = {}
 
 
-def collect_extra(since, today):
+def collect_extra(since, today, profile="it"):
     import sources
+    cfg = PROFILES[profile]
+    max_km = cfg["max_km"]
     out = []
-    for name in EXTRA_SOURCES:
+    for name in cfg["extra_sources"]:
         t0 = time.time()
         try:
-            got = getattr(sources, name)(since, today)
+            fn = getattr(sources, name)
+            if "profile" in inspect.signature(fn).parameters:
+                got = fn(since, today, profile=profile)
+            else:
+                got = fn(since, today)
         except Exception as e:
             print(f"WARN {name} failed: {e}", file=sys.stderr)
             got = []
@@ -264,11 +379,18 @@ def collect_extra(since, today):
             if name in ("iefp", "ucapply"):
                 ok, reason = True, ("Teletrabalho" if j["remote"] else "Coimbra")
             elif name == "bep":
-                ok, reason = norm(j.get("district", "")) == "coimbra" and near_coimbra(j["company"]), "Coimbra"
+                dist = norm(j.get("district", ""))
+                if dist == "coimbra":
+                    ok = near_coimbra(j["company"], max_km)
+                elif max_km > 20 and dist in ("aveiro", "leiria", "viseu"):
+                    ok = in_area(j["company"], j["title"], max_km)
+                else:
+                    ok = False
+                reason = "Coimbra"
             elif j["remote"]:
                 ok, reason = True, "Remoto"
             else:
-                ok, reason = in_area(j["location"], j["title"]), "Coimbra"
+                ok, reason = in_area(j["location"], j["title"], max_km), "Coimbra"
             if ok:
                 j["reason"] = reason
                 out.append(j); kept += 1
@@ -277,8 +399,9 @@ def collect_extra(since, today):
     return out
 
 
-def render(jobs, since, today):
-    subject = f"[Devin AI] Ofertas de emprego Coimbra/Remoto — {since:%d/%m} a {today:%d/%m/%Y} ({len(jobs)})"
+def render(jobs, since, today, profile="it"):
+    cfg = PROFILES[profile]
+    subject = f"{cfg['subject_prefix']} — {since:%d/%m} a {today:%d/%m/%Y} ({len(jobs)})"
     rows_html, lines = [], [subject, ""]
     for src in sorted({j["source"] for j in jobs}):
         sj = [j for j in jobs if j["source"] == src]
@@ -302,8 +425,8 @@ def render(jobs, since, today):
         rows_html.append(f'<p style="color:#777;font-size:12px">Fontes — {html.escape(stats)}</p>')
         lines.append("Fontes — " + stats)
     body_html = (f'<div style="font:14px Arial,sans-serif"><h2>{html.escape(subject)}</h2>'
-                 f'<p>Critérios: Coimbra (raio ≤ {MAX_KM} km) ou 100% remoto/teletrabalho, com pelo menos uma das palavras: '
-                 f'{html.escape(", ".join(k for k, _ in KEYWORDS))}.</p>{"".join(rows_html)}</div>')
+                 f'<p>Critérios: Coimbra (raio ≤ {cfg["max_km"]} km) ou 100% remoto/teletrabalho, com pelo menos uma das palavras: '
+                 f'{html.escape(", ".join(k for k, _ in cfg["keywords"]))}.</p>{"".join(rows_html)}</div>')
     return subject, body_html, "\n".join(lines)
 
 
@@ -326,12 +449,14 @@ def send_smtp(to, subject, body_html, body_text):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=7)
+    ap.add_argument("--profile", choices=sorted(PROFILES), default="it")
+    ap.add_argument("--exclude", action="append", default=[], help="ficheiro(s) JSON ou texto com ofertas/URLs já enviados")
     ap.add_argument("--to", default="joaoandreferro@sapo.pt")
     ap.add_argument("--send", action="store_true", help="enviar por SMTP (SMTP_HOST/PORT/USER/PASS)")
     ap.add_argument("--out", default="digest")
     a = ap.parse_args()
-    jobs, since, today = collect(a.days)
-    subject, body_html, body_text = render(jobs, since, today)
+    jobs, since, today = collect(a.days, profile=a.profile, exclude=a.exclude)
+    subject, body_html, body_text = render(jobs, since, today, profile=a.profile)
     open(a.out + ".html", "w").write(body_html)
     open(a.out + ".txt", "w").write(body_text)
     json.dump(dict(subject=subject, count=len(jobs), jobs=jobs), open(a.out + ".json", "w"), ensure_ascii=False, indent=1)
