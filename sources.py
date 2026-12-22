@@ -56,10 +56,10 @@ _LI_HYBRID_RE = re.compile(
     r"|\b\d+\s*(?:to|-|a)?\s*\d*\s*(?:days?|dias?)\s*(?:a |per |por )?(?:week|semana|month|m[eê]s)?\s*(?:in (?:the )?office|no escrit[oó]rio|presenci)",
     re.I,
 )
-_LI_REMOTE_RE = re.compile(r"\b(remot[eo]|teletrabalho|work\s+from\s+(?:home|anywhere))\b", re.I)
+_LI_REMOTE_RE = re.compile(r"\b(remot[eoa]s?|teletrabalho|work\s+from\s+(?:home|anywhere))\b", re.I)
 _LI_STRONG_REMOTE_RE = re.compile(
-    r"(?<!\bnot\s)(?<!\bn[ãa]o\s)\b(100%\s*remot[eo]|fully?\s*remot[eo]|totalmente\s*remot[eo]|full[- ]?remot[eo]"
-    r"|remote[- ]?only|regime(?:\s+de\s+trabalho)?\s*:?\s*remot[eo]|teletrabalho\s*100%)\b",
+    r"(?<!\bnot\s)(?<!\bn[ãa]o\s)\b(100%\s*remot[eoa]|fully?\s*remot[eoa]|totalmente\s*remot[eoa]|full[- ]?remot[eoa]"
+    r"|remote[- ]?only|regime(?:\s+de\s+trabalho)?\s*:?\s*remot[eoa]|teletrabalho\s*100%)\b",
     re.I,
 )
 
