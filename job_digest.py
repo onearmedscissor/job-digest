@@ -200,10 +200,13 @@ def load_excluded(paths):
     return urls, dups
 
 
-def fetch(url, encoding="utf-8", tries=3):
+def fetch(url, encoding="utf-8", tries=3, headers=None):
+    hdrs = {"User-Agent": UA, "Accept-Language": "pt-PT,pt;q=0.9"}
+    if headers:
+        hdrs.update(headers)
     for i in range(tries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "pt-PT,pt;q=0.9"})
+            req = urllib.request.Request(url, headers=hdrs)
             with urllib.request.urlopen(req, timeout=30) as r:
                 return r.read().decode(encoding, "replace")
         except Exception as e:
@@ -269,7 +272,7 @@ def netempregos(params, since):
     while page <= 200:
         url = f"https://www.net-empregos.com/pesquisa-empregos.asp?page={page}&chaves=&{params}"
         for attempt in range(3):
-            h = fetch(url, encoding="latin-1")
+            h = fetch(url, encoding="latin-1", headers={"Cookie": "nechk=1"})
             items = re.split(r'<div class="job-item media">', h)[1:]
             if items or "pesquisa-empregos" not in h:  # real empty page vs. blocked/partial response
                 break

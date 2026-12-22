@@ -51,21 +51,56 @@ def job(source, title, url, company="", location="", model="", date="", category
 
 
 # ---------------- LinkedIn (guest job search) ----------------
+_LI_HYBRID_RE = re.compile(
+    r"\b(hybrid|h[ií]brid[oa]?|on[- ]?site|onsite|presencial(?:mente)?|in[- ]office)\b"
+    r"|\b\d+\s*(?:to|-|a)?\s*\d*\s*(?:days?|dias?)\s*(?:a |per |por )?(?:week|semana|month|m[eê]s)?\s*(?:in (?:the )?office|no escrit[oó]rio|presenci)",
+    re.I,
+)
+_LI_REMOTE_RE = re.compile(r"\b(remot[eoa]s?|teletrabalho|work\s+from\s+(?:home|anywhere))\b", re.I)
+_LI_STRONG_REMOTE_RE = re.compile(
+    r"(?<!\bnot\s)(?<!\bn[ãa]o\s)\b(100%\s*remot[eoa]|fully?\s*remot[eoa]|totalmente\s*remot[eoa]|full[- ]?remot[eoa]"
+    r"|remote[- ]?only|teletrabalho\s*100%)\b",
+    re.I,
+)
+
+
+def _linkedin_is_remote(job_id, title, location, cache):
+    if _LI_HYBRID_RE.search(title) and not _LI_STRONG_REMOTE_RE.search(title):
+        return False
+    if job_id in cache:
+        return cache[job_id]
+    r = get(f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{job_id}") if job_id else None
+    time.sleep(1.2)
+    if not r:
+        res = bool(_LI_REMOTE_RE.search(title + " " + location))
+        cache[job_id] = res
+        return res
+    desc = re.search(r'show-more-less-html__markup[^>]*>(.*?)(?:<button[^>]*show-more-less-html__button|</section>)', r.text, re.S)
+    text = title + " " + (clean(desc.group(1)) if desc else "")
+    if _LI_HYBRID_RE.search(text) and not _LI_STRONG_REMOTE_RE.search(text):
+        res = False
+    else:
+        res = bool(_LI_REMOTE_RE.search(text))
+    cache[job_id] = res
+    return res
+
+
 def linkedin(since, today, profile="it"):
-    out, days = [], (today - since).days
+    out, days, remote_cache = [], (today - since).days, {}
     if profile == "geral":
         queries = LINKEDIN_GERAL_QS
         searches = [("Coimbra", {"location": "Coimbra, Portugal", "distance": "35"}, False, 60),
-                    ("Remoto", {"location": "Portugal", "f_WT": "2"}, True, 120)]
+                    ("Remoto", {"location": "Portugal", "f_WT": "2"}, True, 80)]
     else:
         queries = [LINKEDIN_Q]
         searches = [("Coimbra", {"location": "Coimbra, Portugal", "distance": "25"}, False, 100),
-                    ("Remoto", {"location": "Portugal", "f_WT": "2"}, True, 700)]
+                    ("Remoto", {"location": "Portugal", "f_WT": "2"}, True, 200)]
     for q in queries:
         for _, params, remote, limit in searches:
+            kw = f"({q}) AND (remote OR remoto OR teletrabalho)" if remote else q
             for start in range(0, limit, 10):
                 r = get("https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search",
-                        params={"keywords": q, "f_TPR": f"r{days * 86400}", "start": start, **params})
+                        params={"keywords": kw, "f_TPR": f"r{days * 86400}", "start": start, **params})
                 if not r or "base-card" not in r.text:
                     break
                 for card in r.text.split('<li')[1:]:
@@ -78,9 +113,12 @@ def linkedin(since, today, profile="it"):
                     d = re.search(r'datetime="([\d-]+)"', card)
                     title_s, loc_s = clean(t.group(1)), clean(loc.group(1)) if loc else ""
                     rem = remote
-                    if profile == "geral" and remote and not re.search(r"remot|teletrabalho", (title_s + " " + loc_s).lower()):
+                    if rem and profile == "geral" and not re.search(r"remot|teletrabalho", (title_s + " " + loc_s).lower()):
                         if re.search(r"jardineir|florestal|rececionist|rece[çc][ãa]o|front[- ]?(desk|office)|impress[ãa]o|agr[íi]col|nadador", title_s.lower()):
                             rem = False
+                    if rem:
+                        jid = re.search(r"-(\d+)$", u.group(1))
+                        rem = _linkedin_is_remote(jid.group(1) if jid else "", title_s, loc_s, remote_cache)
                     out.append(job("linkedin.com", title_s, u.group(1), c.group(1) if c else "", loc_s,
                                    "Remoto" if rem else "", d.group(1) if d else "", remote=rem))
                 time.sleep(1.5)
