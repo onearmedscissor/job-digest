@@ -59,7 +59,7 @@ _LI_HYBRID_RE = re.compile(
 _LI_REMOTE_RE = re.compile(r"\b(remot[eoa]s?|teletrabalho|work\s+from\s+(?:home|anywhere))\b", re.I)
 _LI_STRONG_REMOTE_RE = re.compile(
     r"(?<!\bnot\s)(?<!\bn[ãa]o\s)\b(100%\s*remot[eoa]|fully?\s*remot[eoa]|totalmente\s*remot[eoa]|full[- ]?remot[eoa]"
-    r"|remote[- ]?only|regime(?:\s+de\s+trabalho)?\s*:?\s*remot[eoa]|teletrabalho\s*100%)\b",
+    r"|remote[- ]?only|teletrabalho\s*100%)\b",
     re.I,
 )
 
