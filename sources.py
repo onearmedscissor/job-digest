@@ -65,7 +65,7 @@ _LI_STRONG_REMOTE_RE = re.compile(
 
 
 def _linkedin_is_remote(job_id, title, location, cache):
-    if _LI_HYBRID_RE.search(title):
+    if _LI_HYBRID_RE.search(title) and not _LI_STRONG_REMOTE_RE.search(title):
         return False
     if job_id in cache:
         return cache[job_id]
