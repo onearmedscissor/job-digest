@@ -75,7 +75,7 @@ def _linkedin_is_remote(job_id, title, location, cache):
         res = bool(_LI_REMOTE_RE.search(title + " " + location))
         cache[job_id] = res
         return res
-    desc = re.search(r'show-more-less-html__markup[^>]*>(.*?)</div>', r.text, re.S)
+    desc = re.search(r'show-more-less-html__markup[^>]*>(.*?)(?:<button[^>]*show-more-less-html__button|</section>)', r.text, re.S)
     text = title + " " + (clean(desc.group(1)) if desc else "")
     if _LI_HYBRID_RE.search(text) and not _LI_STRONG_REMOTE_RE.search(text):
         res = False
